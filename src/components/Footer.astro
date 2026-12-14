@@ -17,13 +17,23 @@ const footerLinks = [
 
 type Props = {
   noMarginTop?: boolean;
+  wide?: boolean;
 } & HTMLAttributes<"footer">;
 
-const { noMarginTop = false, class: className, ...attrs } = Astro.props;
+const {
+  noMarginTop = false,
+  wide = false,
+  class: className,
+  ...attrs
+} = Astro.props;
 ---
 
 <footer
-  class:list={["app-layout", { "mt-auto": !noMarginTop }, className]}
+  class:list={[
+    wide ? "mx-auto w-full max-w-app-wide px-4" : "app-layout",
+    { "mt-auto": !noMarginTop },
+    className,
+  ]}
   {...attrs}
 >
   <div class="border-t border-border pt-6 sm:pt-4">
