@@ -1,5 +1,5 @@
 ---
-title: "Programming Languages End-of-Life (EOF) is nearer than we think"
+title: "Programming Languages End-of-Life (EOL) is nearer than we think"
 author: "Ayan Pahwa"
 pubDatetime: 2026-12-14T14:30:00.000Z
 description: "Coding agents got so good that engineers now ship code they never read. An embedded engineer asks: if only the output matters, why keep programming languages at all?"
