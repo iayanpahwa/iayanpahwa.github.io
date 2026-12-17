@@ -19,13 +19,6 @@ const linkIcons: Record<string, typeof IconYoutube> = {
   Spotify: IconMicrophone,
 };
 
-const sections = [
-  { id: "talks", label: "Talks" },
-  { id: "podcasts", label: "Podcasts" },
-  { id: "press", label: "Press" },
-  { id: "writing", label: "Writing" },
-];
-
 type Link = { label: string; href: string };
 type Entry = { title: string; venue: string; date: string; links: Link[] };
 type YearGroup = { year: string; entries: Entry[] };
@@ -1381,25 +1374,129 @@ const writingByYear: YearGroup[] = [
     ],
   },
 ];
+
+// ---------------------------------------------------------------------------
+// Timeline: every entry above, merged and grouped by year, then month,
+// the same way /archives groups posts.
+// ---------------------------------------------------------------------------
+type Kind = "talk" | "podcast" | "press" | "writing";
+
+const kinds: { id: Kind; label: string }[] = [
+  { id: "talk", label: "Talks" },
+  { id: "podcast", label: "Podcasts" },
+  { id: "press", label: "Press" },
+  { id: "writing", label: "Writing" },
+];
+
+const kindLabel: Record<Kind, string> = {
+  talk: "Talk",
+  podcast: "Podcast",
+  press: "Press",
+  writing: "Writing",
+};
+
+const monthNames = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
+
+type Item = Entry & {
+  kind: Kind;
+  year: number | null;
+  month: number | null; // 1-12, null when only the year is known
+  place: string | null; // e.g. "Singapore" from "Mar 2019, Singapore"
+};
+
+// Dates look like "Mar 2019", "Mar 2019, Singapore", "2023" or "—".
+const parseDate = (date: string) => {
+  const match = date.match(/^(?:([A-Z][a-z]{2})\s+)?(\d{4})(?:,\s*(.+))?$/);
+  if (!match) return { year: null, month: null, place: null };
+  const monthIndex = match[1]
+    ? monthNames.findIndex(m => m.startsWith(match[1]))
+    : -1;
+  return {
+    year: Number(match[2]),
+    month: monthIndex >= 0 ? monthIndex + 1 : null,
+    place: match[3] ?? null,
+  };
+};
+
+const items: Item[] = [
+  ...talks.map(e => ({ ...e, kind: "talk" as Kind })),
+  ...podcasts.map(e => ({ ...e, kind: "podcast" as Kind })),
+  ...press.map(e => ({ ...e, kind: "press" as Kind })),
+  ...writingByYear.flatMap(g =>
+    g.entries.map(e => ({ ...e, kind: "writing" as Kind }))
+  ),
+].map(e => ({ ...e, ...parseDate(e.date) }));
+
+type MonthGroup = { key: string; label: string; items: Item[] };
+type YearSection = { key: string; label: string; months: MonthGroup[] };
+
+const groupBy = <T, K>(list: T[], keyOf: (t: T) => K) => {
+  const map = new Map<K, T[]>();
+  list.forEach(t => {
+    const k = keyOf(t);
+    map.set(k, [...(map.get(k) ?? []), t]);
+  });
+  return map;
+};
+
+// Newest first; entries with an unknown month go last in their year, and
+// entries with no date at all go in a final "Undated" group.
+const desc = (a: number | null, b: number | null) =>
+  (b ?? -Infinity) - (a ?? -Infinity);
+
+const timeline: YearSection[] = [...groupBy(items, i => i.year)]
+  .sort(([a], [b]) => desc(a, b))
+  .map(([year, yearItems]) => ({
+    key: year === null ? "undated" : String(year),
+    label: year === null ? "Undated" : String(year),
+    months: [...groupBy(yearItems, i => i.month)]
+      .sort(([a], [b]) => desc(a, b))
+      .map(([month, monthItems]) => ({
+        key: month === null ? "none" : String(month),
+        label:
+          month === null
+            ? year === null
+              ? ""
+              : "Undated"
+            : monthNames[month - 1],
+        items: monthItems,
+      })),
+  }));
+
+const countOf = (section: YearSection) =>
+  section.months.reduce((n, m) => n + m.items.length, 0);
 ---
 
 <Layout title={`Media | ${SITE.title}`}>
   <Header />
 
-  <!-- Sticky section sidebar (xl screens only) -->
+  <!-- Sticky year timeline sidebar (xl screens only), same as /archives -->
   <aside
-    class="media-sidebar fixed top-1/2 hidden -translate-y-1/2 flex-col items-end gap-2 xl:flex"
+    class="timeline-sidebar fixed top-1/2 hidden -translate-y-1/2 flex-col items-end gap-2 xl:flex"
     style="left: calc(50% - 24rem - 4.5rem)"
   >
     <div
       class="relative flex flex-col items-end gap-3 border-r border-border pr-3"
     >
       {
-        sections.map(section => (
+        timeline.map(section => (
           <a
-            href={`#${section.id}`}
-            class="media-nav-link text-xs font-[var(--font-jetbrains-mono)] text-foreground/40 transition-all duration-200 hover:text-accent"
-            data-section={section.id}
+            href={`#year-${section.key}`}
+            class="timeline-link text-xs font-[var(--font-jetbrains-mono)] text-foreground/40 transition-all duration-200 hover:text-accent"
+            data-year={section.key}
           >
             {section.label}
           </a>
@@ -1447,172 +1544,101 @@ const writingByYear: YearGroup[] = [
         </div>
       </div>
 
-      <!-- Talks -->
-      <div class="mt-10 border-t border-border pt-8" data-media-section="talks">
-        <h2
-          id="talks"
-          class="text-xl font-[var(--font-jetbrains-mono)] font-bold text-accent"
-        >
-          Talks
-        </h2>
-        <ul class="mt-4 space-y-5">
-          {
-            talks.map(entry => (
-              <li>
-                <p class="font-medium">{entry.title}</p>
-                <p class="mt-0.5 text-sm opacity-60">
-                  {entry.venue} &middot; {entry.date}
-                </p>
-                <div class="mt-1.5 flex flex-wrap gap-2">
-                  {entry.links.map(link => {
-                    const Icon = linkIcons[link.label] ?? IconArticle;
-                    return (
-                      <a
-                        href={link.href}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        class="inline-flex items-center gap-1 rounded border border-border px-2 py-0.5 text-xs text-foreground/70 transition-colors hover:border-accent hover:text-accent"
-                      >
-                        <Icon class="size-3 shrink-0 fill-transparent stroke-current stroke-2 opacity-70" />
-                        {link.label}
-                      </a>
-                    );
-                  })}
-                </div>
-              </li>
-            ))
-          }
-        </ul>
-      </div>
-
-      <!-- Podcasts -->
+      <!-- Type filter -->
       <div
-        class="mt-10 border-t border-border pt-8"
-        data-media-section="podcasts"
+        class="mt-10 flex flex-wrap gap-2"
+        role="group"
+        aria-label="Filter by type"
       >
-        <h2
-          id="podcasts"
-          class="text-xl font-[var(--font-jetbrains-mono)] font-bold text-accent"
+        <button
+          type="button"
+          class="media-filter rounded border px-2.5 py-1 text-xs font-[var(--font-jetbrains-mono)] transition-colors"
+          data-filter="all"
+          aria-pressed="true"
         >
-          Podcasts
-        </h2>
-        <ul class="mt-4 space-y-5">
-          {
-            podcasts.map(entry => (
-              <li>
-                <p class="font-medium">{entry.title}</p>
-                <p class="mt-0.5 text-sm opacity-60">
-                  {entry.venue} &middot; {entry.date}
-                </p>
-                <div class="mt-1.5 flex flex-wrap gap-2">
-                  {entry.links.map(link => {
-                    const Icon = linkIcons[link.label] ?? IconArticle;
-                    return (
-                      <a
-                        href={link.href}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        class="inline-flex items-center gap-1 rounded border border-border px-2 py-0.5 text-xs text-foreground/70 transition-colors hover:border-accent hover:text-accent"
-                      >
-                        <Icon class="size-3 shrink-0 fill-transparent stroke-current stroke-2 opacity-70" />
-                        {link.label}
-                      </a>
-                    );
-                  })}
-                </div>
-              </li>
-            ))
-          }
-        </ul>
-      </div>
-
-      <!-- Press -->
-      <div class="mt-10 border-t border-border pt-8" data-media-section="press">
-        <h2
-          id="press"
-          class="text-xl font-[var(--font-jetbrains-mono)] font-bold text-accent"
-        >
-          Press
-        </h2>
-        <ul class="mt-4 space-y-5">
-          {
-            press.map(entry => (
-              <li>
-                <p class="font-medium">{entry.title}</p>
-                <p class="mt-0.5 text-sm opacity-60">
-                  {entry.venue} &middot; {entry.date}
-                </p>
-                <div class="mt-1.5 flex flex-wrap gap-2">
-                  {entry.links.map(link => {
-                    const Icon = linkIcons[link.label] ?? IconArticle;
-                    return (
-                      <a
-                        href={link.href}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        class="inline-flex items-center gap-1 rounded border border-border px-2 py-0.5 text-xs text-foreground/70 transition-colors hover:border-accent hover:text-accent"
-                      >
-                        <Icon class="size-3 shrink-0 fill-transparent stroke-current stroke-2 opacity-70" />
-                        {link.label}
-                      </a>
-                    );
-                  })}
-                </div>
-              </li>
-            ))
-          }
-        </ul>
-      </div>
-
-      <!-- Writing -->
-      <div
-        class="mt-10 border-t border-border pt-8"
-        data-media-section="writing"
-      >
-        <h2
-          id="writing"
-          class="text-xl font-[var(--font-jetbrains-mono)] font-bold text-accent"
-        >
-          Writing
-        </h2>
+          All <sup class="opacity-60">{items.length}</sup>
+        </button>
         {
-          writingByYear.map((group, index) => (
+          kinds.map(kind => (
+            <button
+              type="button"
+              class="media-filter rounded border px-2.5 py-1 text-xs font-[var(--font-jetbrains-mono)] transition-colors"
+              data-filter={kind.id}
+              aria-pressed="false"
+            >
+              {kind.label}{" "}
+              <sup class="opacity-60">
+                {items.filter(i => i.kind === kind.id).length}
+              </sup>
+            </button>
+          ))
+        }
+      </div>
+
+      <!-- Yearly timeline -->
+      <div class="mt-4">
+        {
+          timeline.map((section, index) => (
             <div
+              id={`year-${section.key}`}
+              data-year-section={section.key}
               class:list={[
-                "pt-6",
+                "year-group pt-6",
                 { "mt-6 border-t border-border": index > 0 },
               ]}
             >
-              <span class="text-lg font-[var(--font-jetbrains-mono)] font-bold text-accent">
-                {group.year}
+              <span class="text-2xl font-[var(--font-jetbrains-mono)] font-bold text-accent">
+                {section.label}
               </span>
-              <sup class="text-xs opacity-60">{group.entries.length}</sup>
-              <ul class="mt-3 space-y-5">
-                {group.entries.map(entry => (
-                  <li>
-                    <p class="font-medium">{entry.title}</p>
-                    <p class="mt-0.5 text-sm opacity-60">
-                      {entry.venue} &middot; {entry.date}
-                    </p>
-                    <div class="mt-1.5 flex flex-wrap gap-2">
-                      {entry.links.map(link => {
-                        const Icon = linkIcons[link.label] ?? IconArticle;
-                        return (
-                          <a
-                            href={link.href}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            class="inline-flex items-center gap-1 rounded border border-border px-2 py-0.5 text-xs text-foreground/70 transition-colors hover:border-accent hover:text-accent"
-                          >
-                            <Icon class="size-3 shrink-0 fill-transparent stroke-current stroke-2 opacity-70" />
-                            {link.label}
-                          </a>
-                        );
-                      })}
-                    </div>
-                  </li>
-                ))}
-              </ul>
+              <sup class="group-count text-sm">{countOf(section)}</sup>
+              {section.months.map(month => (
+                <div class="month-group flex flex-col sm:flex-row">
+                  <div class="mt-6 min-w-36 sm:my-6">
+                    {month.label && (
+                      <>
+                        <span class="text-sm font-semibold text-foreground/60">
+                          {month.label}
+                        </span>
+                        <sup class="group-count text-xs text-foreground/40">
+                          {month.items.length}
+                        </sup>
+                      </>
+                    )}
+                  </div>
+                  <ul class="mt-3 mb-6 flex-1 space-y-5 sm:my-6">
+                    {month.items.map(entry => (
+                      <li data-kind={entry.kind}>
+                        <p class="font-medium">{entry.title}</p>
+                        <p class="mt-0.5 text-sm">
+                          <span class="mr-1 text-xs font-[var(--font-jetbrains-mono)] font-bold tracking-wider text-accent uppercase">
+                            {kindLabel[entry.kind]}
+                          </span>
+                          <span class="opacity-60">
+                            {entry.venue}
+                            {entry.place && <> &middot; {entry.place}</>}
+                          </span>
+                        </p>
+                        <div class="mt-1.5 flex flex-wrap gap-2">
+                          {entry.links.map(link => {
+                            const Icon = linkIcons[link.label] ?? IconArticle;
+                            return (
+                              <a
+                                href={link.href}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                class="inline-flex items-center gap-1 rounded border border-border px-2 py-0.5 text-xs text-foreground/70 transition-colors hover:border-accent hover:text-accent"
+                              >
+                                <Icon class="size-3 shrink-0 fill-transparent stroke-current stroke-2 opacity-70" />
+                                {link.label}
+                              </a>
+                            );
+                          })}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
             </div>
           ))
         }
@@ -1622,16 +1648,34 @@ const writingByYear: YearGroup[] = [
   <Footer />
 </Layout>
 
+<style>
+  .media-filter {
+    border-color: var(--border);
+    color: color-mix(in oklab, var(--foreground) 70%, transparent);
+  }
+  .media-filter:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .media-filter[aria-pressed="true"] {
+    border-color: var(--accent);
+    background-color: var(--accent);
+    color: var(--background);
+  }
+</style>
+
 <script is:inline>
-  function initMediaNav() {
-    const links = document.querySelectorAll(".media-nav-link");
-    const sections = document.querySelectorAll("[data-media-section]");
+  function initMediaTimeline() {
+    const links = document.querySelectorAll(".timeline-link");
+    const sections = document.querySelectorAll("[data-year-section]");
+    const filters = document.querySelectorAll(".media-filter");
 
     if (!links.length || !sections.length) return;
 
-    const setActive = section => {
+    // Highlight the year in view, as on /archives
+    const setActive = year => {
       links.forEach(link => {
-        const isActive = link.dataset.section === String(section);
+        const isActive = link.dataset.year === String(year);
         link.classList.toggle("text-accent", isActive);
         link.classList.toggle("font-bold", isActive);
         link.classList.toggle("scale-110", isActive);
@@ -1643,7 +1687,7 @@ const writingByYear: YearGroup[] = [
       entries => {
         entries.forEach(entry => {
           if (entry.isIntersecting) {
-            setActive(entry.target.dataset.mediaSection);
+            setActive(entry.target.dataset.yearSection);
           }
         });
       },
@@ -1651,8 +1695,51 @@ const writingByYear: YearGroup[] = [
     );
 
     sections.forEach(s => observer.observe(s));
+
+    // Type filter: hide other kinds, then empty months and years,
+    // and recount what is left.
+    const applyFilter = kind => {
+      filters.forEach(btn =>
+        btn.setAttribute("aria-pressed", String(btn.dataset.filter === kind))
+      );
+
+      let firstVisible = true;
+      sections.forEach(section => {
+        let yearCount = 0;
+        section.querySelectorAll(".month-group").forEach(month => {
+          let monthCount = 0;
+          month.querySelectorAll("li[data-kind]").forEach(li => {
+            const show = kind === "all" || li.dataset.kind === kind;
+            li.hidden = !show;
+            if (show) monthCount++;
+          });
+          month.hidden = monthCount === 0;
+          const sup = month.querySelector(".group-count");
+          if (sup) sup.textContent = monthCount;
+          yearCount += monthCount;
+        });
+
+        section.hidden = yearCount === 0;
+        section.querySelector(":scope > .group-count").textContent = yearCount;
+        if (!section.hidden) {
+          section.classList.toggle("mt-6", !firstVisible);
+          section.classList.toggle("border-t", !firstVisible);
+          section.classList.toggle("border-border", !firstVisible);
+          firstVisible = false;
+        }
+
+        const link = document.querySelector(
+          `.timeline-link[data-year="${section.dataset.yearSection}"]`
+        );
+        if (link) link.hidden = yearCount === 0;
+      });
+    };
+
+    filters.forEach(btn =>
+      btn.addEventListener("click", () => applyFilter(btn.dataset.filter))
+    );
   }
 
   // Run on first load and after Astro page transitions
-  document.addEventListener("astro:page-load", initMediaNav);
+  document.addEventListener("astro:page-load", initMediaTimeline);
 </script>
